@@ -1,0 +1,57 @@
+# Docker Compose for Milestone 1 - RPC Data Center Tax
+# Orchestrates Server (gRPC + eBPF PerfMon) and Client (ghz load generator)
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    container_name: rpc-tax-server
+    hostname: server
+    privileged: true  # Required for eBPF
+    volumes:
+      - server-data:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro        # BTF for vmlinux.h generation
+      - /sys/kernel/debug:/sys/kernel/debug:ro     # debugfs for kprobes
+      - /proc:/host/proc:ro                        # proc access
+    networks:
+      - rpc-net
+    ports:
+      - "50051:50051"
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    container_name: rpc-tax-client
+    hostname: client
+    environment:
+      - SERVER_HOST=server
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZE=1048576    # 1MB
+      - TOTAL_REQUESTS=100
+      - CONCURRENCY=10
+    volumes:
+      - client-data:/data
+    networks:
+      - rpc-net
+    depends_on:
+      server:
+        condition: service_healthy
+
+networks:
+  rpc-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  server-data:
+  client-data:

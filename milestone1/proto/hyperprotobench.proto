@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package hyperprotobench;
+
+option go_package = "./pb";
+
+// HyperProtoBench schema for RPC Data Center Tax benchmarking.
+// This service simulates payloads of varying sizes to measure
+// serialization/deserialization overhead and network transfer cost.
+
+message BenchmarkRequest {
+  // Unique identifier for the request
+  string request_id = 1;
+  // Size of the payload to generate (bytes)
+  int64 payload_size = 2;
+  // Arbitrary payload data for serialization benchmarking
+  bytes payload = 3;
+  // Timestamp in nanoseconds (client-side send time)
+  int64 timestamp_ns = 4;
+}
+
+message BenchmarkResponse {
+  // Echo back the request ID
+  string request_id = 1;
+  // Server-side processing time in nanoseconds
+  int64 server_processing_ns = 2;
+  // Serialization time on the server in nanoseconds
+  int64 serialization_ns = 3;
+  // Deserialization time on the server in nanoseconds
+  int64 deserialization_ns = 4;
+  // Response payload (echoed or generated)
+  bytes payload = 5;
+  // Server timestamp in nanoseconds
+  int64 server_timestamp_ns = 6;
+}
+
+service BenchmarkService {
+  // Unary RPC: Send a payload, receive timing metrics
+  rpc RunBenchmark(BenchmarkRequest) returns (BenchmarkResponse);
+
+  // Streaming RPC: Send multiple payloads for throughput testing
+  rpc StreamBenchmark(stream BenchmarkRequest) returns (stream BenchmarkResponse);
+}

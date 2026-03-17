@@ -1,0 +1,35 @@
+# Client Dockerfile - ghz load generator + analysis tools
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    protobuf-compiler \
+    curl \
+    jq \
+    net-tools \
+    iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install ghz (gRPC benchmarking tool)
+RUN go install github.com/bojand/ghz/cmd/ghz@v0.120.0
+
+# Install grpcurl for service introspection
+RUN go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.1
+
+# Install Go protobuf plugins
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.33.0 && \
+    go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
+
+WORKDIR /app
+
+# Copy proto file for ghz
+COPY proto/hyperprotobench.proto /app/proto/
+
+# Copy client scripts
+COPY scripts/run-load-test.sh /app/run-load-test.sh
+COPY scripts/generate-report.sh /app/generate-report.sh
+RUN chmod +x /app/*.sh
+
+# Data directory for results
+RUN mkdir -p /data
+
+ENTRYPOINT ["/app/run-load-test.sh"]

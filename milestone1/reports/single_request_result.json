@@ -1,0 +1,7 @@
+{
+  "requestId": "metric-capture-001",
+  "serverProcessingNs": "6775519",
+  "serializationNs": "1010727",
+  "deserializationNs": "5964",
+  "serverTimestampNs": "1773749017145042872"
+}
