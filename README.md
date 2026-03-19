@@ -1,3 +1,3 @@
 # SSP Project
 
-This is the SSP (Secure Session Protocol) project repository.
+This is the SSP project repository.
