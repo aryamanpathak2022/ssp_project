@@ -1,0 +1,165 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{0.6em}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    {\Large International Institute of Information Technology Bangalore\par}
+    \vspace{1.5cm}
+    {\huge \textbf{SSP Project Report}\par}
+    \vspace{0.5cm}
+    {\Large \textbf{Project: RPC Data Center Tax}\par}
+    \vspace{1.5cm}
+
+
+
+    \vspace{1cm}
+    {\large \textbf{Submitted By}\par}
+    \vspace{0.8cm}
+
+    \begin{center}
+    \begin{tabular}{c}
+        \textbf{Aryaman Pathak} \\
+        IMT2022513 \\
+        \href{mailto:aryaman.pathak@iiitb.ac.in}{aryaman.pathak@iiitb.ac.in} \\
+        \\
+        \textbf{Varnit Mittal} \\
+        IMT2022025 \\
+        \href{mailto:varnit.mittal@iiitb.ac.in}{varnit.mittal@iiitb.ac.in}
+    \end{tabular}
+    \end{center}
+
+    \vfill
+    {\large \today\par}
+\end{titlepage}
+
+\section*{Abstract}
+
+This report summarizes the work completed in Milestone 1 of the SSP project titled \emph{RPC Data Center Tax}. The milestone is motivated by the hidden overhead of RPC communication in distributed systems, especially the cost of serialization, deserialization, and transport through the kernel networking stack. Milestone 1 focused on validating the feasibility of a measurement pipeline that combines application-level benchmarking of gRPC workloads with kernel-level observability using eBPF. The current system successfully generates controlled gRPC traffic, captures serialization and deserialization measurements inside the application, and traces corresponding packet-flow activity in the Linux TCP/IP stack through eBPF probes. As a result, the project now has a working baseline that demonstrates end-to-end feasibility for this milestone.
+
+\section{Team Details}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.2\textwidth} >{\raggedright\arraybackslash}p{0.2\textwidth} >{\raggedright\arraybackslash}p{0.18\textwidth} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Name} & \textbf{Role in Team} & \textbf{Roll No.} & \textbf{Email} \\
+\midrule
+Aryaman Pathak & Team Member & IMT2022513 & \href{mailto:aryaman.pathak@iiitb.ac.in}{aryaman.pathak@iiitb.ac.in} \\
+Varnit Mittal & Team Member & IMT2022025 & \href{mailto:varnit.mittal@iiitb.ac.in}{varnit.mittal@iiitb.ac.in} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\normalsize
+
+\section{Project Objectives}
+
+The objective of Milestone 1 is to study the hidden systems overhead involved in RPC communication in data-center-style service interactions. In practical terms, this milestone aims to quantify the ``tax'' paid when an RPC is processed, especially in two major layers: inside the application during serialization and deserialization, and inside the operating system while packets traverse the kernel networking stack.
+
+Milestone 1 is intended as a feasibility phase rather than a complete finished analysis platform. The goal is to prove that the core components can work together reliably and that useful measurements can be collected from both the application layer and the kernel layer. The team therefore targeted the following feasibility goals:
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item Build a gRPC benchmarking setup with controlled request and response payloads.
+    \item Measure application-side serialization and deserialization overhead for protobuf-based communication.
+    \item Attach eBPF probes to relevant Linux kernel TCP/IP functions and stream kernel events to user space.
+    \item Use a reproducible Docker-based setup so that the application and tracing components can run together.
+    \item Demonstrate end-to-end correlation between generated gRPC traffic and observed kernel events.
+\end{enumerate}
+
+\section{Milestone 1 System Summary}
+
+The current prototype uses a two-container architecture. One container runs the gRPC server and the eBPF tracing stack, while the second container acts as the benchmarking client. The client uses \texttt{ghz} to generate load and \texttt{grpcurl} for service introspection. On the server side, a Go-based gRPC application processes benchmark requests and measures protobuf serialization and deserialization time. In parallel, a Go loader uses the \texttt{cilium/ebpf} library to load an eBPF probe into the kernel and read events from a ring buffer.
+
+The eBPF probe follows a loader/probe architecture. A kernel-resident probe, compiled from C to eBPF bytecode, attaches kprobes and kretprobes to TCP/IP stack functions such as \texttt{tcp\_sendmsg}, \texttt{tcp\_recvmsg}, \texttt{ip\_queue\_xmit}, \texttt{\_\_ip\_queue\_xmit}, and \texttt{tcp\_v4\_rcv}. The user-space loader is responsible for program loading, attachment, polling the ring buffer, and exporting structured JSON event logs. This design cleanly separates kernel instrumentation from user-space collection and is well suited to the goals of Milestone 1.
+
+\section{Key Achievements So Far}
+
+Milestone 1 achieved the intended feasibility goals and produced measurable evidence across both the application and kernel layers.
+
+\subsection{End-to-End Feasibility Achieved}
+
+The full path from benchmark generation to kernel event capture was demonstrated successfully. The system was able to start the gRPC service, generate benchmark traffic, record application-level timing metrics, attach all required eBPF probes, and continuously stream trace data to user space. This confirms that the proposed approach is technically viable.
+
+\subsection{Application-Level Measurements}
+
+The prototype gRPC service measures the cost of protobuf handling directly in the server. A representative single-request capture showed approximately:
+\begin{itemize}[leftmargin=1.5em]
+    \item serialization time for a 1 MB payload: about 1.01 ms,
+    \item deserialization time: about 6 $\mu$s,
+    \item total server-side processing time: about 6.78 ms.
+\end{itemize}
+
+The observed pattern is consistent with expectations: serialization dominates because the response payload is large, whereas the incoming request is comparatively small.
+
+\subsection{Kernel-Level Measurements via eBPF}
+
+The eBPF subsystem successfully attached all seven required probes to the kernel networking path. During the proof-of-concept run, the tracing pipeline captured thousands of events attributable to the gRPC server process, including:
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{TCP\_SENDMSG},
+    \item \texttt{TCP\_RECVMSG},
+    \item \texttt{IP\_QUEUE\_XMIT},
+    \item \texttt{TCP\_V4\_RCV}.
+\end{itemize}
+
+The collected data showed that a 1 MB gRPC response is segmented into multiple TCP sends, and that kernel-level byte counts closely align with the expected volume of benchmark traffic. This is an important validation that the tracing pipeline is observing the intended communication path rather than unrelated noise.
+
+\subsection{Load Generation with \texttt{ghz}}
+
+Benchmark traffic generation using \texttt{ghz} was successful under controlled settings. In the reported proof-of-concept run, the system processed 100 requests at concurrency 10 with 100\% success. The average latency was approximately 34.8 ms, with measured throughput around 264.6 requests per second. These results are sufficient for feasibility validation and confirm that the setup can generate repeatable traffic for subsequent experiments.
+
+\section{Team Contributions}
+
+
+
+\subsection{Aryaman Pathak --- Contribution Summary}
+
+Aryaman Pathak contributed to the project by working on the understanding and validation of the benchmarking and tracing workflow used in Milestone 1. This included engaging with the load-generation setup, the interpretation of the proof-of-concept outputs, and the connection between benchmark traffic and low-level tracing.
+
+\subsection{Varnit Mittal --- Contribution Summary}
+
+Varnit Mittal contributed to the project by working on the study and interpretation of the core architecture behind the RPC Data Center Tax problem. This included understanding the role of gRPC, protobuf serialization, kernel tracing hooks, and the loader--probe design used in the eBPF workflow.
+
+
+
+\section{Current Limitations}
+
+Although the milestone is successful, the present system remains a feasibility prototype with several limitations.
+
+\begin{itemize}[leftmargin=1.5em]
+    \item The benchmark scope is still narrow and currently focuses on a limited workload pattern centered on 1 MB responses.
+    \item The eBPF traces provide packet-flow visibility and latency snapshots, but the project does not yet perform full causal correlation between every application event and every kernel event.
+    \item The current measurements are based on a controlled Docker environment and have not yet been generalized across multiple machines, kernels, or deployment conditions.
+    \item The present analysis emphasizes feasibility and evidence collection rather than a complete statistical study of RPC cost under varying payload sizes, concurrency levels, and service behaviors.
+    \item The tracing setup captures useful kernel events, but it is not yet a full production-grade observability framework with filtering, aggregation, and automated attribution logic.
+\end{itemize}
+
+\section{Next Steps}
+
+The next steps after Milestone 1 should focus on strengthening the current proof of concept and improving the quality of measurement and interpretation. The most important immediate next steps are:
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item expand benchmarks across multiple payload sizes and concurrency levels;
+    \item improve correlation between application-side timings and kernel-side traces;
+    \item incorporate complementary profiling support so that compute hotspots can be analyzed alongside trace data;
+    \item analyze overhead distributions rather than isolated example measurements;
+    \item strengthen event filtering and aggregation so that tracing output is easier to interpret at scale;
+    \item extend the framework toward richer workload models, including more realistic RPC patterns, streaming scenarios, and comparative experiments using additional benchmarking tools where appropriate.
+\end{enumerate}
+
+These steps will help extend the Milestone 1 baseline into a stronger and more rigorous characterization of RPC overhead in practice.
+
+
+\end{document}
