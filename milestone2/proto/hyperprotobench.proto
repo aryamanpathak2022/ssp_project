@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package hyperprotobench;
+
+option go_package = "./pb";
+
+// Shared schema for the Data Center Tax benchmark.
+// Used by every gRPC variant: baseline, zero-copy, sockmap, and offload.
+
+message BenchmarkRequest {
+  string request_id = 1;
+  int64 payload_size = 2;
+  bytes payload = 3;
+  int64 timestamp_ns = 4;
+  // Sentinel = 0xCAFEBABE marks frames that are eligible for the
+  // XDP fast-path in milestone3. Ignored by every other server.
+  fixed32 fast_path_sentinel = 5;
+  // 0 = baseline parsing, 1 = delegate to AF_UNIX accelerator
+  uint32 offload_mode = 6;
+}
+
+message BenchmarkResponse {
+  string request_id = 1;
+  int64 server_processing_ns = 2;
+  int64 serialization_ns = 3;
+  int64 deserialization_ns = 4;
+  bytes payload = 5;
+  int64 server_timestamp_ns = 6;
+  // Number of memory-buffer copies performed by the server (0 = zero-copy)
+  uint32 server_copies = 7;
+  // Was the request served by an offload simulator? 1 = yes
+  uint32 offload_served = 8;
+}
+
+service BenchmarkService {
+  // Standard unary RPC -- used by every variant.
+  rpc RunBenchmark(BenchmarkRequest) returns (BenchmarkResponse);
+
+  // Bidirectional stream -- used by the sockmap-bypass demo so we can
+  // amortise connection setup over many request/response pairs.
+  rpc StreamBenchmark(stream BenchmarkRequest) returns (stream BenchmarkResponse);
+
+  // Tiny-payload RPC. The XDP fast-path in milestone3 detects this method
+  // by its sentinel and replies entirely from the kernel via XDP_TX.
+  rpc RunBenchmarkFast(BenchmarkRequest) returns (BenchmarkResponse);
+}

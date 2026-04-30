@@ -1,0 +1,16 @@
+# rpcacc-sim image: a single small Go process that emulates a SmartNIC
+# parsing accelerator over an AF_UNIX SEQPACKET socket.
+
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        util-linux ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY milestone3/offload/rpcacc-sim/ /app/rpcacc-sim/
+RUN cd /app/rpcacc-sim && go mod tidy && go build -o /app/rpcacc-sim-bin .
+
+# Wrap with taskset so the process is pinned even when docker's cpuset
+# directive is unavailable on the host kernel (rare, but possible).
+ENTRYPOINT ["/usr/bin/taskset", "-c", "1", "/app/rpcacc-sim-bin"]

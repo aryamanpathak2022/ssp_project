@@ -1,0 +1,208 @@
+# Milestone 2 - RPC Data Center Tax: REST baseline + Software/System optimizations.
+# Profiles let you bring up exactly one server variant at a time, so the eBPF probe
+# can attribute every kernel event to that variant unambiguously.
+
+services:
+
+  # ----- Server variants (mutually exclusive via profiles) -----
+
+  rest-server:
+    profiles: ["rest"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.rest
+    container_name: rpc-tax-rest-server
+    hostname: server
+    privileged: true
+    pid: "host"
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      - STACK=rest-json
+      - LISTEN_ADDR=:8080
+    networks: [rpc-net]
+    # Host port 8088 -> container port 8080 (host's 8080 is already in use).
+    ports: ["8088:8080"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/8080"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  grpc-baseline:
+    profiles: ["grpc"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.grpc
+      args: { GRPC_VARIANT: baseline }
+    container_name: rpc-tax-grpc-baseline
+    hostname: server
+    privileged: true
+    pid: "host"
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      - STACK=grpc-baseline
+      - LISTEN_ADDR=:50051
+    networks: [rpc-net]
+    ports: ["50051:50051"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  grpc-zerocopy:
+    profiles: ["grpc-zc"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.grpc
+      args: { GRPC_VARIANT: zerocopy }
+    container_name: rpc-tax-grpc-zerocopy
+    hostname: server
+    privileged: true
+    pid: "host"
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      - STACK=grpc-zerocopy
+      - LISTEN_ADDR=:50051
+    networks: [rpc-net]
+    ports: ["50051:50051"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  grpc-sockmap:
+    profiles: ["grpc-sockmap"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.grpc
+      args: { GRPC_VARIANT: baseline }
+    container_name: rpc-tax-grpc-sockmap
+    hostname: server
+    privileged: true
+    pid: "host"
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      - STACK=grpc-sockmap
+      - LISTEN_ADDR=:50051
+      - ENABLE_SOCKMAP=1
+    networks: [rpc-net]
+    ports: ["50051:50051"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  # ----- Load generator clients (one per profile) -----
+
+  rest-client:
+    profiles: ["rest"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-rest-client
+    environment:
+      - STACK=rest-json
+      - SERVER_HOST=server
+      - SERVER_PORT=8080
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      rest-server: { condition: service_healthy }
+    networks: [rpc-net]
+
+  grpc-client:
+    profiles: ["grpc"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-grpc-client
+    environment:
+      - STACK=grpc-baseline
+      - SERVER_HOST=server
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      grpc-baseline: { condition: service_healthy }
+    networks: [rpc-net]
+
+  grpc-zc-client:
+    profiles: ["grpc-zc"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-grpc-zc-client
+    environment:
+      - STACK=grpc-zerocopy
+      - SERVER_HOST=server
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      grpc-zerocopy: { condition: service_healthy }
+    networks: [rpc-net]
+
+  grpc-sockmap-client:
+    profiles: ["grpc-sockmap"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-grpc-sockmap-client
+    environment:
+      - STACK=grpc-sockmap
+      - SERVER_HOST=server
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      grpc-sockmap: { condition: service_healthy }
+    networks: [rpc-net]
+
+networks:
+  rpc-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+
+volumes:
+  results:

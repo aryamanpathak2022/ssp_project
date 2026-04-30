@@ -1,0 +1,23 @@
+# REST/JSON server image (HTTP/1.1, encoding/json) + perfmon_v2 eBPF probe.
+
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        clang llvm libbpf-dev libelf-dev linux-headers-generic \
+        make pkg-config bpftool iproute2 net-tools tcpdump bc \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY servers/rest-json/ /app/servers/rest-json/
+COPY ebpf/perfmon_v2/   /app/ebpf/perfmon_v2/
+COPY ebpf/sockmap/      /app/ebpf/sockmap/
+COPY scripts/server-entrypoint.sh /app/server-entrypoint.sh
+RUN chmod +x /app/server-entrypoint.sh
+
+# Build the REST server now (no proto codegen required).
+RUN cd /app/servers/rest-json && go mod tidy && go build -o /app/rest-server .
+
+RUN mkdir -p /data
+EXPOSE 8080
+ENTRYPOINT ["/app/server-entrypoint.sh", "rest"]

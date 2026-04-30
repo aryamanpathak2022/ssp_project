@@ -1,0 +1,35 @@
+# gRPC server image with hardware-style RPC offload (delegates parsing to
+# the rpcacc-sim accelerator). Bundles perfmon_v2 for kernel observability.
+
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        clang llvm libbpf-dev libelf-dev linux-headers-generic \
+        make pkg-config protobuf-compiler bpftool iproute2 net-tools \
+        tcpdump bc util-linux \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.33.0 \
+ && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
+
+WORKDIR /app
+
+COPY milestone2/proto/                 /app/proto/
+COPY milestone3/servers/grpc-offload/  /app/servers/grpc-offload/
+COPY milestone2/ebpf/perfmon_v2/       /app/ebpf/perfmon_v2/
+# We don't bundle sockmap here -- offload is orthogonal.
+COPY milestone2/scripts/server-entrypoint.sh /app/server-entrypoint.sh
+RUN chmod +x /app/server-entrypoint.sh
+
+# Generate proto into the grpc-offload tree.
+RUN mkdir -p /app/servers/grpc-offload/pb && \
+    protoc --go_out=/app/servers/grpc-offload/pb --go_opt=paths=source_relative \
+           --go-grpc_out=/app/servers/grpc-offload/pb --go-grpc_opt=paths=source_relative \
+           --proto_path=/app/proto \
+           /app/proto/hyperprotobench.proto
+
+RUN cd /app/servers/grpc-offload && go mod tidy && go build -o /app/grpc-server .
+
+RUN mkdir -p /data /app/ebpf/sockmap/bpf
+EXPOSE 50051
+ENTRYPOINT ["/usr/bin/taskset", "-c", "0", "/app/server-entrypoint.sh", "grpc"]

@@ -1,0 +1,35 @@
+# gRPC server image with the XDP fast-path probe loaded on the server's NIC.
+# Combines the milestone2 baseline server with the milestone3 xdp-fastpath
+# loader and a dedicated entrypoint that compiles and attaches XDP at boot.
+
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        clang llvm libbpf-dev libelf-dev linux-headers-generic \
+        make pkg-config protobuf-compiler bpftool iproute2 net-tools \
+        tcpdump bc \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.33.0 \
+ && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
+
+WORKDIR /app
+
+COPY milestone2/proto/                 /app/proto/
+COPY milestone2/servers/grpc-baseline/ /app/servers/grpc-baseline/
+COPY milestone2/ebpf/perfmon_v2/       /app/ebpf/perfmon_v2/
+COPY milestone3/offload/xdp-fastpath/  /app/offload/xdp-fastpath/
+COPY milestone3/scripts/xdp-server-entrypoint.sh /app/xdp-server-entrypoint.sh
+RUN chmod +x /app/xdp-server-entrypoint.sh
+
+# Build proto + baseline gRPC server.
+RUN mkdir -p /app/servers/grpc-baseline/pb && \
+    protoc --go_out=/app/servers/grpc-baseline/pb --go_opt=paths=source_relative \
+           --go-grpc_out=/app/servers/grpc-baseline/pb --go-grpc_opt=paths=source_relative \
+           --proto_path=/app/proto \
+           /app/proto/hyperprotobench.proto && \
+    cd /app/servers/grpc-baseline && go mod tidy && go build -o /app/grpc-server .
+
+RUN mkdir -p /data /app/ebpf/sockmap/bpf
+EXPOSE 50051
+ENTRYPOINT ["/app/xdp-server-entrypoint.sh"]

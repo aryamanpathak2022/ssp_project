@@ -1,0 +1,35 @@
+# Generated benchmark results (large binary/JSONL files, PNGs, CSVs)
+milestone3/results/
+milestone3/_out/perfmon_v2.jsonl
+milestone3/_out/perfmon_v2.stdout.log
+
+# Any large JSONL or log outputs anywhere in the tree
+*.perfmon_v2.jsonl
+*.stdout.log
+
+# eBPF compiled objects
+*.o
+*.skel.h
+
+# Go build artifacts
+*/vendor/
+__debug_bin
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.pdf
+
+# OS artifacts
+.DS_Store
+Thumbs.db

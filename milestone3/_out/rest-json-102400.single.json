@@ -1,0 +1,7 @@
+{
+  "request_id": "bench-102400",
+  "server_processing_ns": 1031867,
+  "serialization_ns": 351367,
+  "deserialization_ns": 44631,
+  "server_copies": 3
+}

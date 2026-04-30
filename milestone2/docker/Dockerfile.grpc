@@ -1,0 +1,43 @@
+# gRPC server image -- builds either the baseline or the zerocopy variant
+# based on the GRPC_VARIANT build arg. Also bundles the perfmon_v2 eBPF probe
+# and (optionally) the sockmap loader.
+
+FROM golang:1.21-bookworm
+
+ARG GRPC_VARIANT=baseline
+ENV GRPC_VARIANT=${GRPC_VARIANT}
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        clang llvm libbpf-dev libelf-dev linux-headers-generic \
+        make pkg-config protobuf-compiler bpftool iproute2 net-tools \
+        tcpdump bc \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.33.0 \
+ && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
+
+WORKDIR /app
+
+COPY proto/                    /app/proto/
+COPY servers/grpc-baseline/    /app/servers/grpc-baseline/
+COPY servers/grpc-zerocopy/    /app/servers/grpc-zerocopy/
+COPY ebpf/perfmon_v2/          /app/ebpf/perfmon_v2/
+COPY ebpf/sockmap/             /app/ebpf/sockmap/
+COPY scripts/server-entrypoint.sh /app/server-entrypoint.sh
+RUN chmod +x /app/server-entrypoint.sh
+
+# Generate Go code from the shared proto into both server trees.
+RUN for d in grpc-baseline grpc-zerocopy; do \
+        mkdir -p /app/servers/$d/pb && \
+        protoc --go_out=/app/servers/$d/pb --go_opt=paths=source_relative \
+               --go-grpc_out=/app/servers/$d/pb --go-grpc_opt=paths=source_relative \
+               --proto_path=/app/proto \
+               /app/proto/hyperprotobench.proto; \
+    done
+
+# Build the requested variant only.
+RUN cd /app/servers/grpc-${GRPC_VARIANT} && go mod tidy && go build -o /app/grpc-server .
+
+RUN mkdir -p /data
+EXPOSE 50051
+ENTRYPOINT ["/app/server-entrypoint.sh", "grpc"]

@@ -1,0 +1,8 @@
+{
+  "requestId": "bench-102400",
+  "serverProcessingNs": "469321",
+  "serializationNs": "22886",
+  "deserializationNs": "5240",
+  "serverCopies": 3,
+  "offloadServed": null
+}

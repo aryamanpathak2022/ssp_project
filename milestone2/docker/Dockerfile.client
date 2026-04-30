@@ -1,0 +1,28 @@
+# Unified load-generator image: ships ghz (gRPC) and ab (REST),
+# grpcurl + jq for introspection, and the run-bench.sh driver.
+#
+# We previously also bundled github.com/rakyll/hey, but its newest tagged
+# release pinned `go 1.24` in its go.mod, which broke this Go-1.21 image.
+# Apache Bench (`ab` from apache2-utils) does the same job, supports POST
+# with a JSON body via -p, is shipped pre-built by Debian, and produces a
+# stable text summary that analyse.py can parse.
+
+FROM golang:1.21-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        protobuf-compiler curl jq net-tools iproute2 \
+        apache2-utils \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN go install github.com/bojand/ghz/cmd/ghz@v0.120.0 \
+ && go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.1
+
+WORKDIR /app
+COPY proto/hyperprotobench.proto /app/proto/
+COPY scripts/run-bench.sh        /app/run-bench.sh
+COPY scripts/lib.sh              /app/lib.sh
+RUN chmod +x /app/run-bench.sh
+
+RUN mkdir -p /data
+ENTRYPOINT ["/app/run-bench.sh"]

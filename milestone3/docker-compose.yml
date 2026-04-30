@@ -1,0 +1,136 @@
+# Milestone 3 - Hardware-level RPC offload (SmartNIC simulation).
+#
+# Two new server profiles in addition to the milestone2 set:
+#   * grpc-offload  -- gRPC server + rpcacc-sim AF_UNIX accelerator
+#                      (host-side hardware-style offload)
+#   * grpc-xdp      -- gRPC baseline server + XDP fast-path probe attached
+#                      to the server's network interface (NIC-side parsing)
+#
+# Reuses the milestone2 perfmon_v2 probe and benchmark harness.
+
+services:
+
+  # --------- grpc-offload : AF_UNIX accelerator path ---------
+
+  rpcacc-sim:
+    profiles: ["grpc-offload"]
+    build:
+      context: ..
+      dockerfile: milestone3/docker/Dockerfile.rpcacc
+    container_name: rpc-tax-rpcacc-sim
+    # Pin to a specific core so its CPU usage is attributable.
+    cpuset: "1"
+    environment:
+      - RPCACC_CORE=1
+    volumes:
+      - rpcacc-sock:/var/run
+    networks: [m3-net]
+
+  grpc-offload-server:
+    profiles: ["grpc-offload"]
+    build:
+      context: ..
+      dockerfile: milestone3/docker/Dockerfile.grpc-offload
+    container_name: rpc-tax-grpc-offload
+    hostname: server
+    privileged: true
+    pid: "host"
+    cpuset: "0"
+    environment:
+      - STACK=grpc-offload
+      - LISTEN_ADDR=:50051
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - rpcacc-sock:/var/run
+    depends_on:
+      - rpcacc-sim
+    networks: [m3-net]
+    ports: ["50051:50051"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  grpc-offload-client:
+    profiles: ["grpc-offload"]
+    build:
+      context: ../milestone2
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-grpc-offload-client
+    environment:
+      - STACK=grpc-offload
+      - SERVER_HOST=server
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      grpc-offload-server: { condition: service_healthy }
+    networks: [m3-net]
+
+  # --------- grpc-xdp : NIC fast-path path ---------
+
+  grpc-xdp-server:
+    profiles: ["grpc-xdp"]
+    build:
+      context: ..
+      dockerfile: milestone3/docker/Dockerfile.grpc-xdp
+    container_name: rpc-tax-grpc-xdp
+    hostname: server
+    privileged: true
+    pid: "host"
+    network_mode: "host" # XDP needs raw access to the iface; host net is simplest
+    environment:
+      - STACK=grpc-xdp
+      - LISTEN_ADDR=:50051
+      - XDP_FASTPATH_IFACE=lo
+    volumes:
+      - results:/data
+      - /sys/kernel/btf:/sys/kernel/btf:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/bpf:/sys/fs/bpf:rw
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    healthcheck:
+      test: ["CMD", "bash", "-c", ">/dev/tcp/localhost/50051"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+      start_period: 60s
+
+  grpc-xdp-client:
+    profiles: ["grpc-xdp"]
+    build:
+      context: ../milestone2
+      dockerfile: docker/Dockerfile.client
+    container_name: rpc-tax-grpc-xdp-client
+    network_mode: "host"
+    environment:
+      - STACK=grpc-xdp
+      - SERVER_HOST=127.0.0.1
+      - SERVER_PORT=50051
+      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - TOTAL_REQUESTS=200
+      - CONCURRENCY=10
+    volumes:
+      - results:/data
+    depends_on:
+      grpc-xdp-server: { condition: service_healthy }
+
+networks:
+  m3-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/16
+
+volumes:
+  results:
+  rpcacc-sock:
