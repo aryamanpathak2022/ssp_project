@@ -18,8 +18,7 @@ A full-stack study of the hidden CPU overhead in microservice RPC — serializat
 8. [Quick Start](#quick-start)
 9. [Running Individual Stacks](#running-individual-stacks)
 10. [Output Files](#output-files)
-11. [Report](#report)
-12. [What Is Novel](#what-is-novel)
+11. [What Is Novel](#what-is-novel)
 
 ---
 
