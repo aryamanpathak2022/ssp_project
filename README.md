@@ -1,7 +1,6 @@
 # RPC Datacenter Tax — Quantify, Measure, Reduce
 
 > **Authors:** Varnit Mittal (IMT2022025) . Aryaman Pathak (IMT2022513)
-> **Institute:** IIIT Bangalore · Systems & Security Programming
 
 A full-stack study of the hidden CPU overhead in microservice RPC — serialization, kernel TCP framing, context switches, and memory copies — across six instrumented server stacks, measured by a custom eBPF probe and reduced through software, system, and hardware-level optimisations.
 
