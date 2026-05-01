@@ -39,7 +39,8 @@ STACKS = [
     "rest-json", "grpc-baseline", "grpc-zerocopy",
     "grpc-sockmap", "grpc-offload", "grpc-xdp",
 ]
-SIZES = [1024, 10240, 102400, 1048576]
+# Payload sizes in bytes. Must match PAYLOAD_SIZES env-var in run-bench.sh.
+SIZES = [512, 1024, 10240, 102400, 1048576]
 
 # Stacks that ARE the baselines (shown as reference lines, not improvement bars)
 BASELINE_STACKS = {"rest-json", "grpc-baseline"}
@@ -82,6 +83,31 @@ def parse_ghz(path: str) -> dict:
             None),
         "count": data.get("count"),
     }
+
+
+def parse_ghz_stream(path: str, msgs_per_stream: int = 20) -> dict:
+    """Parse a streaming ghz result.
+
+    ghz reports latency per *stream* (not per message). We convert to
+    per-message latency by dividing by msgs_per_stream so the numbers are
+    directly comparable with unary per-request latency.
+    """
+    raw = parse_ghz(path)
+    if not raw:
+        return {}
+    out: dict = {}
+    for k in ("rps", "avg_ns", "p50_ns", "p99_ns"):
+        v = raw.get(k)
+        if v is None:
+            continue
+        if k == "rps":
+            # ghz RPS for streaming = streams/sec; convert to messages/sec
+            out["stream_rps"] = v * msgs_per_stream
+        else:
+            # latency is per-stream; convert to per-message
+            out[f"stream_{k}"] = v / msgs_per_stream
+    out["stream_count"] = raw.get("count")
+    return out
 
 
 def parse_ab(path: str) -> dict:
@@ -163,6 +189,10 @@ def collect(results_dir: str) -> list[dict]:
             row.update(parse_ghz(os.path.join(results_dir, f"{tag}.ghz.json")))
             if not row.get("rps"):
                 row.update(parse_ab(os.path.join(results_dir, f"{tag}.ab.txt")))
+
+            # Streaming benchmark (gRPC stacks only)
+            row.update(parse_ghz_stream(
+                os.path.join(results_dir, f"{tag}.stream.ghz.json")))
 
             sgl = parse_single(os.path.join(results_dir, f"{tag}.single.json"))
             for k, v in sgl.items():
@@ -518,6 +548,106 @@ def chart_cpu_split(rows: list[dict], outdir: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Chart 5: Unary vs Streaming — latency and throughput comparison
+# ---------------------------------------------------------------------------
+
+def chart_unary_vs_stream(rows: list[dict], outdir: str) -> None:
+    """Side-by-side comparison of RunBenchmark (unary) vs StreamBenchmark.
+
+    For each gRPC stack at each payload size we plot:
+      Left  : p99 latency per message (ms)   — lower is better
+      Right : throughput (msgs/s)            — higher is better
+
+    REST/JSON is unary-only so it is included in the unary bars for reference
+    but has no streaming bar.
+    The chart directly shows how much overhead is saved by keeping a long-lived
+    stream instead of opening a new connection per request.
+    """
+    if plt is None:
+        return
+
+    # Only gRPC stacks have streaming data
+    grpc_stacks = [s for s in STACKS if s != "rest-json"]
+    n = len(grpc_stacks)
+    bar_w = 0.35
+    x = np.arange(n)
+
+    for size in SIZES:
+        # Collect unary and streaming metrics per gRPC stack
+        u_p99, s_p99 = [], []
+        u_rps, s_rps = [], []
+        has_stream = False
+
+        for stack in grpc_stacks:
+            r = next((row for row in rows
+                      if row["stack"] == stack and row["size"] == size), None)
+            u_p99.append(_get(rows, stack, size, "p99_ns", 0) / 1e6)
+            u_rps.append(_get(rows, stack, size, "rps",    0))
+            sp99 = _get(rows, stack, size, "stream_p99_ns", 0) / 1e6
+            srps = _get(rows, stack, size, "stream_rps", 0)
+            s_p99.append(sp99)
+            s_rps.append(srps)
+            if sp99 > 0 or srps > 0:
+                has_stream = True
+
+        if not has_stream:
+            continue  # no streaming data collected yet for this size
+
+        labels = [LABELS[s].replace("\n", " ") for s in grpc_stacks]
+        fig, (ax_lat, ax_thr) = plt.subplots(1, 2, figsize=(14, 5))
+        size_label = f"{size // 1024} KiB" if size >= 1024 else f"{size} B"
+        fig.suptitle(
+            f"Unary (RunBenchmark) vs Streaming (StreamBenchmark)  —  {size_label} payload\n"
+            f"Per-message metrics: streaming amortises connection + framing overhead across messages",
+            fontsize=12, fontweight="bold")
+
+        # --- Latency ---
+        b_u = ax_lat.bar(x - bar_w / 2, u_p99, bar_w, label="Unary p99",
+                         color="#1f77b4", alpha=0.85)
+        b_s = ax_lat.bar(x + bar_w / 2, s_p99, bar_w, label="Streaming p99 (per msg)",
+                         color="#ff7f0e", alpha=0.85)
+        ax_lat.set_xticks(x)
+        ax_lat.set_xticklabels(labels, fontsize=8.5, rotation=10)
+        ax_lat.set_ylabel("p99 latency per message (ms)")
+        ax_lat.set_title("p99 latency — lower is better")
+        ax_lat.legend(fontsize=9)
+
+        # Annotate % difference
+        for i in range(n):
+            if u_p99[i] > 0 and s_p99[i] > 0:
+                pct = (u_p99[i] - s_p99[i]) / u_p99[i] * 100
+                clr = "green" if pct > 0 else "red"
+                sgn = "−" if pct > 0 else "+"
+                ax_lat.text(x[i], max(u_p99[i], s_p99[i]) * 1.03,
+                            f"stream\n{sgn}{abs(pct):.0f}%",
+                            ha="center", fontsize=7, color=clr, fontweight="bold")
+
+        # --- Throughput ---
+        ax_thr.bar(x - bar_w / 2, u_rps, bar_w, label="Unary RPS",
+                   color="#1f77b4", alpha=0.85)
+        ax_thr.bar(x + bar_w / 2, s_rps, bar_w, label="Streaming msgs/s",
+                   color="#ff7f0e", alpha=0.85)
+        ax_thr.set_xticks(x)
+        ax_thr.set_xticklabels(labels, fontsize=8.5, rotation=10)
+        ax_thr.set_ylabel("Messages per second")
+        ax_thr.set_title("Throughput — higher is better")
+        ax_thr.legend(fontsize=9)
+
+        for i in range(n):
+            if u_rps[i] > 0 and s_rps[i] > 0:
+                pct = (s_rps[i] - u_rps[i]) / u_rps[i] * 100
+                clr = "green" if pct > 0 else "red"
+                sgn = "+" if pct > 0 else "−"
+                ax_thr.text(x[i], max(u_rps[i], s_rps[i]) * 1.03,
+                            f"stream\n{sgn}{abs(pct):.0f}%",
+                            ha="center", fontsize=7, color=clr, fontweight="bold")
+
+        fig.tight_layout()
+        fig.savefig(os.path.join(outdir, f"unary_vs_stream_{size}.png"), dpi=150)
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -532,6 +662,7 @@ def main() -> None:
     chart_latency(rows, results_dir)
     chart_throughput(rows, results_dir)
     chart_cpu_split(rows, results_dir)
+    chart_unary_vs_stream(rows, results_dir)
     print(f"wrote {len(rows)} rows to {results_dir}/summary.csv")
     if plt is None:
         print("[note] matplotlib not installed; charts were skipped.")

@@ -131,7 +131,7 @@ services:
       - STACK=rest-json
       - SERVER_HOST=server
       - SERVER_PORT=8080
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
     volumes:
@@ -150,9 +150,11 @@ services:
       - STACK=grpc-baseline
       - SERVER_HOST=server
       - SERVER_PORT=50051
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
+      - STREAM_MSGS=20
+      - STREAM_CONCURRENCY=5
     volumes:
       - results:/data
     depends_on:
@@ -169,9 +171,11 @@ services:
       - STACK=grpc-zerocopy
       - SERVER_HOST=server
       - SERVER_PORT=50051
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
+      - STREAM_MSGS=20
+      - STREAM_CONCURRENCY=5
     volumes:
       - results:/data
     depends_on:
@@ -188,9 +192,11 @@ services:
       - STACK=grpc-sockmap
       - SERVER_HOST=server
       - SERVER_PORT=50051
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
+      - STREAM_MSGS=20
+      - STREAM_CONCURRENCY=5
     volumes:
       - results:/data
     depends_on:

@@ -67,9 +67,11 @@ services:
       - STACK=grpc-offload
       - SERVER_HOST=server
       - SERVER_PORT=50051
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
+      - STREAM_MSGS=20
+      - STREAM_CONCURRENCY=5
     volumes:
       - results:/data
     depends_on:
@@ -116,9 +118,11 @@ services:
       - STACK=grpc-xdp
       - SERVER_HOST=127.0.0.1
       - SERVER_PORT=50051
-      - PAYLOAD_SIZES=1024,10240,102400,1048576
+      - PAYLOAD_SIZES=512,1024,10240,102400,1048576
       - TOTAL_REQUESTS=200
       - CONCURRENCY=10
+      - STREAM_MSGS=20
+      - STREAM_CONCURRENCY=5
     volumes:
       - results:/data
     depends_on:
